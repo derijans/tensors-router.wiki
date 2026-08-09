@@ -27,19 +27,25 @@ The router recognizes all paths at `/v1` and `/v1/...` as text-side API paths un
 - `POST /v1/rerank`
 - `POST /v1/reranking`
 
-The exact `/v1/...` operations depend on the selected text backend. The router also recognizes these explicit text compatibility paths:
+The exact `/v1/...` operations depend on the selected text backend. The router also recognizes Kobold-compatible text paths:
 
 - `/api/v1/generate`
 - `/api/extra/generate/stream`
 - `/api/extra/tokencount`
-- `/api/generate`
-- `/api/chat`
-- `/api/show`
-- `/api/tags`
-- `/api/ps`
-- `/api/version`
 
-`/api/generate`, `/api/chat`, and `/api/show` use the request model when present. Other compatibility paths use the active compatible runtime where the route permits it. Non-image KoboldCpp paths outside these groups are not proxied.
+Ollama compatibility uses the official methods:
+
+- `POST /api/show`
+- `POST /api/generate`
+- `POST /api/chat`
+- `POST /api/embed`
+- `GET /api/tags`
+- `GET /api/ps`
+- `GET /api/version`
+
+Method mismatches return `405` with `Allow`. Ollama failures use `{"error":"message"}`. Generate and chat streams are NDJSON; each successful record exposes the router-visible model ID, while error-only records pass through unchanged. `/api/tags` is synthesized from deduplicated router-visible text models, and `/api/ps` contains only loaded models on healthy nodes. Backend-local model IDs are not exposed by either response.
+
+The model-aware compatibility paths use the request model. Non-image KoboldCpp paths outside these groups are not proxied.
 
 Example:
 
@@ -134,8 +140,18 @@ Standalone and master routers expose administration routes in these groups:
 - `/router/v1/site/download/...`
 - `/router/v1/site/webuis/...`
 - `/router/v1/site/analytics`
+- `/router/v1/site/load-captures`
 - `/router/v1/site/cook/...` and `/router/v1/site/config-file/...`
 - `/router/v1/site/model-files/...` and `/router/v1/site/model-assets/...`
+
+Load-capture recording is opt-in on each node. The site endpoint merges enabled nodes and accepts repeated `node` parameters plus `status`, `kind`, `backend`, `from`, `to`, `limit`, and `cursor` filters. Summary records expose content hashes instead of local model paths.
+
+Detailed records and paged output are available from:
+
+- `GET /router/v1/site/load-captures/{attempt_id}?node_id={node_id}`
+- `GET /router/v1/site/load-captures/{attempt_id}/output?node_id={node_id}&after_sequence={sequence}`
+
+Details contain the sanitized KCPPS snapshot and asset hashes. Output payloads are base64-encoded JSON byte fields, preserve stdout/stderr ordering, and may be marked truncated when the configured capture limit is reached. Site routes require admin authentication; corresponding `/router/v1/node/load-captures/...` routes require the cluster token.
 
 The WebUI catalog, session toggle, model load, and proxied browser routes are described in [Backend WebUI Interfaces](Backend-WebUI-Interfaces).
 
