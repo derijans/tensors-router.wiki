@@ -219,6 +219,7 @@ When updates are enabled, each selected backend needs either a direct binary URL
 | `cluster.offload_probe_idle` | Positive duration string | `5s` | How long a helper must be idle from its own work (its own requests and its own model loads; borrowed work does not count) before it gets a one-request probe even when the cost rule would not lend to it. |
 | `cluster.scheduling_context_reserve` | Integer, at least 0 | `256` | Tokens kept free for the answer when a text request states no limit. |
 | `cluster.offload_restore_delay` | Positive duration string | `1.5s` | Idle time before a helper reloads the model it held before borrowing, when the link asks for it. |
+| `cluster.offload_lent_stall_timeout` | Positive duration string | `3m` | How long a helper may show no change in the requests lent to it, and report no borrowed work running, before they are all taken back by their owners. |
 | `cluster.offload_faster_helper_slots` | Integer, `1`–`64` | `2` | Requests lent at once to a helper predicted to be at least as fast as the owner. |
 | `cluster.offload_slower_helper_slots` | Integer, `1`–`64` | `1` | Requests lent at once to a helper that pays off but is slower than the owner. |
 | `cluster.offload_probe_helper_slots` | Integer, `1`–`64` | `1` | Requests lent at once while probing an unpriced pair. |
@@ -262,7 +263,9 @@ The analytics tab has a **Flush to disk** button. It writes the in-memory event 
 
 Load captures are opt-in and independent from request analytics, VRAM analytics, and backend disk logging. Records are retained permanently until an operator removes the database. The capture database, WAL, and SHM files are owner-restricted; size grows with load attempts and reuse records.
 
-The diagnostics load-error store is separate again: identical rows are deduplicated by a phase, source, and normalized-message fingerprint, so a flapping backend rolls up into one row with an occurrence count rather than flooding the file. Rows carry the redacted message plus any captured child-process output. The `/router/v1/site/load-errors` endpoint and the WebUI Errors panel read it; a master fans out to every node and merges the results.
+The analytics tab has a **Download DB** button. It saves the router database of the selected node, or one file per live node when All nodes is selected, so a master and its slaves can be inspected offline with any SQLite tool.
+
+The diagnostics load-error store is separate again: identical rows are deduplicated by a phase, source, and normalized-message fingerprint, so a flapping backend rolls up into one row with an occurrence count rather than flooding the file. Rows carry the redacted message plus any captured child-process output. The `/router/v1/site/load-errors` endpoint and the WebUI Errors panel read it; a master fans out to every node and merges the results. Each row names the model and config that failed to load. **Clear all** on the Errors panel deletes every row on every reachable node after a confirmation.
 
 ### Request and memory limits
 

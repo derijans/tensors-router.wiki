@@ -109,10 +109,12 @@ to its own as soon as it has one. Every successful load counts as load-cost data
 including loads that were never followed by a generation, so a helper that was
 only ever loaded still has a switch cost.
 
+A helper whose model is not loaded has to push out whatever it holds. The price of a lease then includes loading that displaced model again, so a helper is not displaced when getting its own model back costs more than the owner saves. If the displaced model has no measured load time, the helper is skipped (`restore_unpriced`). A helper that served its own request more recently than the switch and the way back would take is skipped too (`helper_recently_busy`), because its own traffic is likely to return before the lent work pays for the detour.
+
 ### Probes
 
 A helper that the cost rule does not choose still gets a one-request probe once
-it has been idle for `cluster.offload_probe_idle` (default `5s`), as long as it is
+it has been idle for `cluster.offload_probe_idle` (default `5s`). A helper that would have to switch models waits twelve times as long, since a probe has no price to weigh against its own traffic. This applies as long as it is
 accepting borrowed work, its link allows it to take the work, and, for text, its
 context window holds the work. Probes happen even when the owner is faster or
 neither side is priced yet, so every linked pair gradually gathers the samples its
@@ -177,8 +179,12 @@ variable of the decision. The same tab shows each node's build and whether it
 runs the master's settings, the live leases, and the settings below.
 
 The Nodes page lists each node's held requests: requests the router holds before
-passing them to a backend, and requests currently lent to a helper. Requests that
-go straight to a backend are listed only under active requests.
+passing them to a backend, and requests currently lent to a helper. Each is marked
+queued (waiting for a free backend slot), held (kept on purpose for a faster
+helper) or lent. A request that comes back from a helper keeps the time it first
+arrived. Requests that go straight to a backend are listed only under active requests.
+
+A request kept for a faster helper is released as soon as the helper has taken more than its predicted finish plus one job to answer, and the owner checks the clock itself, so the release does not wait for another queue event. A lent request whose helper has not started answering after three times the predicted switch and job time plus 30 seconds is cut off and served by the owner. Leases with no measured speeds, such as probes, have no such limit.
 
 ### Loading the helper model
 
@@ -202,6 +208,20 @@ checks again every `cluster.offload_restore_delay` until the node is quiet. A na
 pending restore instead of competing with it, and a run of consecutive borrowed
 requests restores whatever was loaded before the run started, not an intermediate
 model.
+
+### Borrowed work yields to the helper's own requests
+
+A borrowed request is handed back (`409 offload_returned`) when the helper receives
+a request of its own, but only until the borrowed request claims the runtime. While
+it is still waiting for a free runtime or for the helper model to load, it can be
+taken back and the owner serves it itself. Once it holds the runtime and is
+generating, it always finishes. A request handed back is never lent again.
+
+If a helper shows no change in the requests lent to it for
+`cluster.offload_lent_stall_timeout` (default `3m`), the master asks the helper
+whether it still runs borrowed work. A helper that does keeps its large requests. A
+helper that does not loses every request lent to it at once, and their owners serve
+them. A helper running a build from before this check is treated as busy.
 
 ### Linking models that are not identical
 
@@ -254,6 +274,25 @@ can never be handed to another node mid-flight.
 
 A model with no text link is completely unaffected by any of this: no queue, no
 gate, no lending.
+
+## Guardian models
+
+A text-only model cannot read images. A **guardian** is a multimodal model that
+answers such requests instead. It is set in the Lending tab, per model, per node or
+for the whole cluster. The most specific setting wins: model, then node, then
+cluster. A guardian must be a multimodal text model.
+
+The router reads the structure of the request body, never its text: an `image_url`,
+`input_image` or `image` content part, or an Ollama `images` list. A request with
+an image addressed to a text-only model is sent to its guardian before any backend
+sees it. If a backend still refuses an image (HTTP 400 or 500 with a "not
+supported" message), the request goes to the guardian instead of being retried.
+
+The guardian shares the node's runtime. It waits for requests already running on
+the text-only model to finish, loads, answers, and the text-only model is loaded
+back after `cluster.offload_restore_delay` once the node is quiet. A guardian on
+another node answers the request, but that node does not load its own model back.
+A request with an image is never lent to a helper without vision.
 
 ## Model identity
 
