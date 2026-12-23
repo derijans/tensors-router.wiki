@@ -92,9 +92,10 @@ model ID.
 A lease carries its lifetime (`ttl_ms`), and the owner times it on its own clock,
 so clock skew between master and owner does not end a lease early. When the helper
 is the master itself, the master serves the lent request in-process and needs no
-`cluster.public_url` for it. The master writes a `relay_refused` row for every
-lent request it cannot pass on: `no_live_lease`, `helper_unreachable` or
-`forward_failed`. The owner then runs the request itself.
+`cluster.public_url` for it. When the master is the owner, it sends the request
+straight to the helper and needs no `cluster.master_url`. The master writes a
+`relay_refused` row for every lent request it cannot pass on: `no_live_lease`,
+`helper_unreachable` or `forward_failed`. The owner then runs the request itself.
 
 ### Pricing
 
@@ -112,6 +113,8 @@ no fit of its own is priced with the owner's fit for the same work, and switches
 to its own as soon as it has one. Every successful load counts as load-cost data,
 including loads that were never followed by a generation, so a helper that was
 only ever loaded still has a switch cost.
+
+A helper also counts as loaded when its runtime holds a compatible [Jinja kwargs profile](Model-Configs-and-Routing#jinja-kwargs-profiles) of the linked model. The runtime serves both without a reload, so the lease has no switch or restore cost and recent traffic on the helper does not hold it back. A profile that runs in its [own process](Backends#separate-runtimes) is not covered by this. A helper on an older router version does not report its compatible profiles, so there only the exact config counts.
 
 A helper whose model is not loaded has to push out whatever it holds. The price of a lease then includes loading that displaced model again, so a helper is not displaced when getting its own model back costs more than the owner saves. If the displaced model has no measured load time, the helper is skipped (`restore_unpriced`). A helper that served its own request more recently than the switch and the way back would take is skipped too (`helper_recently_busy`), because its own traffic is likely to return before the lent work pays for the detour.
 
@@ -197,7 +200,8 @@ A request kept for a faster helper is released as soon as the helper has taken m
 Each link has a **load if unloaded** flag. When it is set, a helper that holds a
 different model may load the linked model to take lent work, and the load time is
 part of the comparison above. When it is cleared, the helper takes lent work only
-while the linked model is already loaded. A borrowed request that would still need
+while the linked model, or a compatible [Jinja kwargs profile](Model-Configs-and-Routing#jinja-kwargs-profiles)
+of it, is already loaded. A borrowed request that would still need
 a load on arrival is handed back with `409 offload_returned`.
 
 ### Reloading the model borrowed work displaced
